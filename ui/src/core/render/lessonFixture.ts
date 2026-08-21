@@ -15,6 +15,8 @@
 import graphJson from '../../fixtures/mnist-cnn.graph.json';
 import partitionJson from '../../fixtures/mnist-cnn.partition.json';
 import { compileLesson } from '../lesson/compile';
+import { punchHoles } from '../lesson/holePunch';
+import type { RefTable } from '../lesson/refs';
 import {
   LESSON_FORMAT,
   LESSON_VERSION,
@@ -23,7 +25,6 @@ import {
   type Lesson,
   type LessonPlanDraft,
   type LessonStep,
-  type RemovedEdge,
   type RemovedNode,
   type StepVerification,
 } from '../lesson/types';
@@ -68,7 +69,7 @@ export function fixtureLesson(): Lesson {
     glossary: glossaryFromDraft(),
     steps,
     finalGraph: GRAPH,
-    exercise: exerciseFromDraft(compiled.refs.byRef, compiled.refs.byNodeId),
+    exercise: exerciseFromDraft(compiled.refs),
     provenance: {
       createdAt: '2026-08-21T09:00:00.000Z',
       pluginVersion: '0.1.0',
@@ -197,47 +198,22 @@ function glossaryFromDraft(): GlossaryTerm[] {
 /**
  * Punch the draft's two gaps out of the proven graph.
  *
- * This is what the hole-punching phase will later do for real; doing it here
- * keeps the answer-key renderer honest about the shape of its input — every
- * removed node carries its parameters, its edges, and the reason it was chosen.
+ * Through `punchHoles`, not by hand: the renderers have to be tested against
+ * what the pipeline really hands them, and the shape that matters most here is
+ * that a `RemovedEdge` names its ends by RAW NODE ID. An answer key that
+ * printed those ids would be telling a teacher about identifiers the canvas
+ * never shows.
  */
-function exerciseFromDraft(
-  byRef: Record<string, string>,
-  byNodeId: Record<string, string>,
-): Exercise {
-  const removedIds = new Set(DRAFT.exercise.removeRefs.map((ref) => byRef[ref]!));
-
-  const removed: RemovedNode[] = DRAFT.exercise.removeRefs.map((ref) => {
-    const nodeId = byRef[ref]!;
-    const node = GRAPH.nodes.find((n) => n.id === nodeId)!;
-    const edges: RemovedEdge[] = GRAPH.edges
-      .filter((e) => e.source === nodeId || e.target === nodeId)
-      .map((e) => ({
-        // Refs, not raw ids: a lesson names nodes the same way everywhere, and
-        // the real ids are minted fresh every time the graph is rebuilt.
-        source: byNodeId[e.source]!,
-        sourceHandle: e.sourceHandle,
-        target: byNodeId[e.target]!,
-        targetHandle: e.targetHandle,
-        outgoing: e.source === nodeId,
-      }));
-    return {
-      ref,
-      nodeId,
-      nodeType: node.type,
-      params: node.data.params,
-      position: node.position,
-      edges,
-      rationale: DRAFT.exercise.rationales[ref]!,
-    };
-  });
+function exerciseFromDraft(refs: RefTable): Exercise {
+  const { starterGraph, removed } = punchHoles(
+    GRAPH,
+    refs,
+    DRAFT.exercise.removeRefs,
+    DRAFT.exercise.rationales,
+  );
 
   return {
-    starterGraph: {
-      ...GRAPH,
-      nodes: GRAPH.nodes.filter((n) => !removedIds.has(n.id)),
-      edges: GRAPH.edges.filter((e) => !removedIds.has(e.source) && !removedIds.has(e.target)),
-    },
+    starterGraph,
     answerGraph: GRAPH,
     removed,
     brief: DRAFT.exercise.brief,

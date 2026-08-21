@@ -233,7 +233,9 @@ function checkEntries(entries: ZipEntry[], names: Uint8Array[]): void {
 
     // The name length field is sixteen bits as well.
     if (names[i]!.length > 0xffff) {
-      throw new Error(`zip: path is longer than 65535 bytes when encoded as UTF-8.`);
+      throw new Error(
+        `zip: path is ${names[i]!.length} bytes as UTF-8, past the 65535 a name field can state.`,
+      );
     }
   }
 
@@ -287,7 +289,7 @@ function checkPath(path: string): void {
   // Control characters, including NUL, terminate a name early in some
   // decoders and are not writable as filenames on any of the three platforms
   // this has to extract on.
-  if (/[ -]/.test(path)) {
+  if (/[\u0000-\u001f\u007f]/.test(path)) {
     throw new Error(`zip: path ${JSON.stringify(path)} contains a control character.`);
   }
 

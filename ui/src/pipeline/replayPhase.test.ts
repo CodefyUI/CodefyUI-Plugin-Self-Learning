@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { replayLesson, type ReplayStep } from './replayPhase';
 import { BlockOpenError } from '../host/hostGraph';
-import type { GraphPort, ValidatePort, ValidationResult } from '../host/ports';
+import type { GraphPort, RunOutcome, RunPort, ValidatePort, ValidationResult } from '../host/ports';
 import type { ApplyResult, GraphOp, SerializedGraph } from '../sdk/types';
 
 /**
@@ -345,6 +345,136 @@ describe('replay bindings', () => {
     });
 
     expect(report.every((s) => s.outcome === 'ok')).toBe(true);
+  });
+});
+
+function fakeRunner(...outcomes: Partial<RunOutcome>[]) {
+  const submitted: SerializedGraph[] = [];
+  const queue = [...outcomes];
+  const port: RunPort = {
+    run: async (graph) => {
+      submitted.push(graph);
+      const o = queue.shift() ?? {};
+      return {
+        runId: 'run-1', status: 'succeeded', durationMs: 1200,
+        finalMetrics: { train_loss: 0.95 }, ...o,
+      } as RunOutcome;
+    },
+    cancel: async () => {},
+  };
+  return { port, submitted };
+}
+
+function milestoneLesson(metrics?: { name: string; min?: number; max?: number }[]): ReplayStep[] {
+  const steps = twoStepLesson();
+  steps[1]!.checkpoint = {
+    kind: 'run',
+    options: { device: 'cpu', seed: 7 },
+    timeoutMs: 60_000,
+  };
+  if (metrics) steps[1]!.expected = { canvas: '', metrics };
+  return steps;
+}
+
+describe('milestone runs', () => {
+  it('submits the graph as it stands at that step, and records the result', async () => {
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, CLEAN);
+    const runner = fakeRunner();
+
+    const report = await replayLesson(milestoneLesson(), {
+      graph: canvas.port, validate: validator.port, run: runner.port,
+    });
+
+    expect(runner.submitted).toHaveLength(1);
+    expect(runner.submitted[0]!.nodes).toHaveLength(2);
+    expect(report[1]!.run).toMatchObject({
+      runId: 'run-1', status: 'succeeded', finalMetrics: { train_loss: 0.95 },
+    });
+    expect(report[1]!.outcome).toBe('ok');
+  });
+
+  it('validates before running, because a graph that will not validate cannot run', async () => {
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, { valid: false, errors: ['no entry points'] });
+    const runner = fakeRunner();
+
+    const report = await replayLesson(milestoneLesson(), {
+      graph: canvas.port, validate: validator.port, run: runner.port,
+    });
+
+    expect(runner.submitted).toHaveLength(0);
+    expect(report[1]!.outcome).toBe('hard-fail');
+  });
+
+  it('treats a failed run as a hard failure of the lesson', async () => {
+    // A milestone is the lesson's claim that a student can press Run here and
+    // see it work. Shipping one that does not is worse than shipping no lesson.
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, CLEAN);
+    const runner = fakeRunner({ status: 'failed', error: 'Conv2d: expected 4D input' });
+
+    const report = await replayLesson(milestoneLesson(), {
+      graph: canvas.port, validate: validator.port, run: runner.port,
+    });
+
+    expect(report[1]!.outcome).toBe('hard-fail');
+    expect(report[1]!.run!.status).toBe('failed');
+  });
+
+  it('records a metric expectation that did not hold, without failing the step', async () => {
+    // The graph ran, so the lesson is buildable; the number being off is
+    // something a teacher needs told, not a reason to throw the lesson away.
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, CLEAN);
+    const runner = fakeRunner({ finalMetrics: { train_loss: 2.4 } });
+
+    const report = await replayLesson(milestoneLesson([{ name: 'train_loss', max: 2.0 }]), {
+      graph: canvas.port, validate: validator.port, run: runner.port,
+    });
+
+    expect(report[1]!.outcome).toBe('soft-fail');
+    expect(report[1]!.run!.unmet[0]).toContain('train_loss');
+  });
+
+  it('reports a metric the run never produced', async () => {
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, CLEAN);
+    const runner = fakeRunner({ finalMetrics: {} });
+
+    const report = await replayLesson(milestoneLesson([{ name: 'accuracy', min: 0.9 }]), {
+      graph: canvas.port, validate: validator.port, run: runner.port,
+    });
+
+    expect(report[1]!.run!.unmet[0]).toContain('accuracy');
+  });
+
+  it('holds its expectations satisfied when the numbers are in range', async () => {
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, CLEAN);
+    const runner = fakeRunner({ finalMetrics: { train_loss: 0.95 } });
+
+    const report = await replayLesson(milestoneLesson([{ name: 'train_loss', max: 2.0 }]), {
+      graph: canvas.port, validate: validator.port, run: runner.port,
+    });
+
+    expect(report[1]!.run!.unmet).toEqual([]);
+    expect(report[1]!.outcome).toBe('ok');
+  });
+
+  it('falls back to checking the graph when no runner was supplied', async () => {
+    // The screenshot pass replays the same lesson without wanting to spend
+    // minutes retraining it.
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, CLEAN);
+
+    const report = await replayLesson(milestoneLesson(), {
+      graph: canvas.port, validate: validator.port,
+    });
+
+    expect(report[1]!.outcome).toBe('ok');
+    expect(report[1]!.run).toBeUndefined();
+    expect(report[1]!.validate).toEqual(CLEAN);
   });
 });
 

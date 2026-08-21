@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderPrintableHtml } from './html';
-import { fixtureLesson } from './lessonFixture';
-import type { Lesson } from '../lesson/types';
+import { englishLesson, fixtureLesson } from './lessonFixture';
+import type { Lesson, LessonStep } from '../lesson/types';
 
 /** No assets at all: the renderer must still produce a whole document. */
 const noAssets = () => undefined;
@@ -124,5 +124,87 @@ describe('renderPrintableHtml', () => {
         + 'train_loss = 0.4127、steps = 50</p>',
     );
     expect(html.match(/<strong>預期數值<\/strong>/g)).toHaveLength(2);
+  });
+
+  it('never prints a failed step as if it worked, and marks a deliberate error as deliberate', () => {
+    const lesson = fixtureLesson();
+    const mixed: Lesson = {
+      ...lesson,
+      steps: lesson.steps.map((step): LessonStep => {
+        if (step.id === 'step-03-model') {
+          return {
+            ...step,
+            checkpoint: { kind: 'may-fail', because: '模型還沒有接到訓練迴圈' },
+            verification: {
+              ...step.verification!,
+              validate: { valid: false, errors: ['TrainingLoop 的 model 輸入沒有接'] },
+            },
+          };
+        }
+        if (step.id === 'step-06-visualise') {
+          return {
+            ...step,
+            verification: {
+              ...step.verification!,
+              run: { ...step.verification!.run!, unmet: ['train_loss 沒有低於 2'] },
+              outcome: 'soft-fail',
+            },
+          };
+        }
+        return step;
+      }),
+    };
+
+    const html = renderPrintableHtml(mixed, noAssets);
+
+    expect(html).toContain('<div class="warn">');
+    expect(html).toContain('<strong>這一步沒有通過驗證</strong>');
+    expect(html).toContain('<li>沒有達到的預期：train_loss 沒有低於 2</li>');
+    expect(html).toContain(
+      '<p><strong>這一步執行會報錯，這是故意的</strong>：模型還沒有接到訓練迴圈</p>',
+    );
+    expect(html).toContain('<li>圖檢查：TrainingLoop 的 model 輸入沒有接</li>');
+  });
+
+  it('prints the exercise with every hint open, because paper cannot expand anything', () => {
+    const lesson = fixtureLesson();
+
+    const html = renderPrintableHtml(lesson, noAssets);
+
+    expect(html).toContain('<h2>練習</h2>');
+    expect(html).toContain(`<p>${lesson.exercise.brief}</p>`);
+    // <details> would print collapsed, and the hints would be missing from the
+    // handout with nothing to show that they had been left out.
+    expect(html).not.toContain('<details');
+    expect(html).toContain('<h3>提示 1</h3>');
+    expect(html.match(/<div class="hint">/g)).toHaveLength(2);
+    expect(html).toContain('mnist-cnn.starter.json');
+    expect(html).toContain('answer-key.md');
+  });
+
+  it('is self-contained: nothing to fetch, and no path into an images folder', () => {
+    // The teacher opens this from a download folder, or emails it to a
+    // colleague. Anything it has to go and get is a blank space on the page.
+    const html = renderPrintableHtml(fixtureLesson(), () => 'data:image/png;base64,AAAA');
+
+    expect(html).not.toContain('http://');
+    expect(html).not.toContain('https://');
+    expect(html).not.toContain('src="images/');
+  });
+
+  it('writes its own headings and labels in the lesson locale', () => {
+    const html = renderPrintableHtml(englishLesson(), noAssets);
+
+    expect(html).toContain('<html lang="en">');
+    expect(html).toContain('<h2>The problem</h2>');
+    expect(html).toContain('<h2>Learning goals</h2>');
+    expect(html).toContain('<h2>Step 1: Wire it up and train</h2>');
+    expect(html).toContain('<strong>Expected metrics</strong>');
+    expect(html).toContain(
+      '<strong>What the run recorded</strong>: succeeded, took 41.3 s. train_loss = 0.4127, steps = 50</p>',
+    );
+    expect(html).toContain('<h3>Hint 1</h3>');
+    expect(html).toContain('<li>Starter graph: mnist-cnn-en.starter.json</li>');
+    expect(html).not.toMatch(/[，。、（）：]/);
   });
 });

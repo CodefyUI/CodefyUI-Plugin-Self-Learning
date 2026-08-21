@@ -255,6 +255,38 @@ describe('zip', () => {
     }
   });
 
+  it('refuses a path containing a control character', () => {
+    // A NUL ends the name early in any decoder written in C, so a path of
+    // "lesson.md\0.exe" lists as lesson.md and can extract as something else
+    // entirely. The rest of the range is refused with it because none of the
+    // three platforms this has to extract on will accept one in a filename,
+    // and a newline in particular would arrive from a path built by joining
+    // lines that were never meant to be joined.
+    const control = [0x00, 0x0a, 0x0d, 0x1f, 0x7f];
+
+    for (const code of control) {
+      const path = `lesson${String.fromCharCode(code)}.md`;
+      expect(() => zip([{ path, bytes: utf8('x') }], AT)).toThrow(/control character/i);
+    }
+  });
+
+  it('refuses a path too long for the name length field', () => {
+    // The file name length is sixteen bits in both headers, so a longer name
+    // would be written with a truncated length and every byte past the cut
+    // would be read as the start of the file data. The archive would open and
+    // the first entry would be nonsense.
+    //
+    // The limit is on the ENCODED length, which is why it is checked after
+    // encoding rather than against path.length: a name of Chinese characters
+    // reaches it in a third of the characters an ASCII one would.
+    const tooLong = 'a'.repeat(70000);
+
+    expect(() => zip([{ path: tooLong, bytes: utf8('x') }], AT)).toThrow(/70000/);
+
+    const wide = '卷'.repeat(30000);
+    expect(() => zip([{ path: wide, bytes: utf8('x') }], AT)).toThrow(/90000/);
+  });
+
   it('accepts the ordinary nested paths a lesson actually uses', () => {
     // The refusals above are broad enough to be worth pinning from the other
     // side, so that tightening them later cannot quietly break the real

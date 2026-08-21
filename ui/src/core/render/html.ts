@@ -11,6 +11,9 @@
  * the printing itself belongs to `host/`.
  */
 import { annotate } from './glossary';
+// The archive's file names live in one place so the two documents that point
+// at them cannot drift apart.
+import { lessonFileNames } from './markdown';
 import type { LearningGoal, Lesson, LessonStep, Locale } from '../lesson/types';
 
 /**
@@ -30,6 +33,30 @@ const STRINGS = {
     step: (n: number, title: string) => `步驟 ${n}：${title}`,
     canvas: '畫布應該長這樣',
     labelSeparator: '：',
+    metrics: '預期數值',
+    recorded: '實際執行結果',
+    runSummary: (status: string, seconds: string, numbers: string) =>
+      `${status}，花了 ${seconds} 秒。${numbers}`,
+    note: (text: string) => `（${text}）`,
+    runStatus: {
+      succeeded: '成功',
+      failed: '失敗',
+      cancelled: '被取消',
+      interrupted: '被中斷',
+      timeout: '逾時',
+    },
+    notVerified: '這一步沒有通過驗證',
+    mayFail: '這一步執行會報錯，這是故意的',
+    refusedOp: '操作被拒絕',
+    graphCheck: '圖檢查',
+    runResult: '執行結果',
+    unmet: '沒有達到的預期',
+    exercise: '練習',
+    hint: (n: number) => `提示 ${n}`,
+    files: '檔案',
+    starterFile: '起始圖',
+    answerKeyFile: '解答說明',
+    answerGraphFile: '完整的圖',
   },
   en: {
     audience: (who: string) => `Audience: ${who}`,
@@ -42,6 +69,30 @@ const STRINGS = {
     step: (n: number, title: string) => `Step ${n}: ${title}`,
     canvas: 'What the canvas should look like',
     labelSeparator: ': ',
+    metrics: 'Expected metrics',
+    recorded: 'What the run recorded',
+    runSummary: (status: string, seconds: string, numbers: string) =>
+      `${status}, took ${seconds} s. ${numbers}`,
+    note: (text: string) => ` (${text})`,
+    runStatus: {
+      succeeded: 'succeeded',
+      failed: 'failed',
+      cancelled: 'cancelled',
+      interrupted: 'interrupted',
+      timeout: 'timed out',
+    },
+    notVerified: 'This step did not pass verification',
+    mayFail: 'Running now reports an error, on purpose',
+    refusedOp: 'Operation refused',
+    graphCheck: 'Graph check',
+    runResult: 'Run',
+    unmet: 'Expectation that did not hold',
+    exercise: 'Exercise',
+    hint: (n: number) => `Hint ${n}`,
+    files: 'Files',
+    starterFile: 'Starter graph',
+    answerKeyFile: 'Answer key',
+    answerGraphFile: 'The complete graph',
   },
 } as const;
 
@@ -158,6 +209,7 @@ export function renderPrintableHtml(lesson: Lesson, dataUrlFor: DataUrlFor): str
     ...lesson.goals.map((goal) => goalItem(goal, stepNumber, s)),
     '</ul>',
     ...lesson.steps.map((step) => stepSection(step, lesson, s, seen, dataUrlFor)),
+    ...exerciseSection(lesson, s),
   ];
 
   return [
@@ -176,6 +228,38 @@ export function renderPrintableHtml(lesson: Lesson, dataUrlFor: DataUrlFor): str
     '</html>',
     '',
   ].join('\n');
+}
+
+/**
+ * The exercise, with the hints OPEN.
+ *
+ * `lesson.md` folds each hint into a `<details>` block so a student can take
+ * the first one and stop. On paper that trick is not available — a collapsed
+ * block simply does not print — so the printable copy shows all of them, which
+ * is the right default for the teacher's copy anyway.
+ */
+function exerciseSection(lesson: Lesson, s: Strings): string[] {
+  const names = lessonFileNames(lesson.id);
+  return [
+    // Its own class as well as `step`, so the print rules apply but a count of
+    // the lesson's steps is not quietly one too high.
+    '<section class="step exercise">',
+    `<h2>${escapeHtml(s.exercise)}</h2>`,
+    ...proseToHtml(lesson.exercise.brief),
+    ...lesson.exercise.hints.flatMap((hint, i) => [
+      '<div class="hint">',
+      `<h3>${escapeHtml(s.hint(i + 1))}</h3>`,
+      ...proseToHtml(hint),
+      '</div>',
+    ]),
+    `<p class="files"><strong>${escapeHtml(s.files)}</strong></p>`,
+    ...listOf([
+      `${s.starterFile}${s.labelSeparator}${names.starter}`,
+      `${s.answerKeyFile}${s.labelSeparator}${names.answerKey}`,
+      `${s.answerGraphFile}${s.labelSeparator}${names.answerGraph}`,
+    ]),
+    '</section>',
+  ];
 }
 
 /** A goal, with the numbers of the steps that deliver it. */
@@ -203,8 +287,121 @@ function stepSection(
     ...screenshot(step, dataUrlFor),
     `<p class="expected"><strong>${escapeHtml(s.canvas)}</strong>`
       + `${escapeHtml(s.labelSeparator + step.expected.canvas)}</p>`,
+    ...expectedMetrics(step, s),
+    ...mayFailNote(step, s),
+    ...failureWarning(step, s),
+    ...recordedRun(step, s),
     '</section>',
   ].join('\n');
+}
+
+/**
+ * The error a `may-fail` step is SUPPOSED to produce.
+ *
+ * The graph is deliberately incomplete here, so pressing run reports an error,
+ * and that error is the material: a student who meets it with the reason
+ * beside it recognises it later rather than being stopped by it.
+ */
+function mayFailNote(step: LessonStep, s: Strings): string[] {
+  if (step.checkpoint.kind !== 'may-fail') return [];
+  // A step that ALSO failed for real is covered by the warning below, which
+  // tells the fuller story; both would print the same errors twice.
+  if (step.verification && step.verification.outcome !== 'ok') return [];
+
+  const errors = step.verification?.validate?.errors ?? [];
+  return [
+    '<div class="note">',
+    `<p><strong>${escapeHtml(s.mayFail)}</strong>`
+      + `${escapeHtml(s.labelSeparator + step.checkpoint.because)}</p>`,
+    ...listOf(errors.map((error) => s.graphCheck + s.labelSeparator + error)),
+    '</div>',
+  ];
+}
+
+/**
+ * What went wrong with this step, when something did.
+ *
+ * A lesson is emitted even if a step did not verify, because a run that got to
+ * step 5 of 6 is still worth having. Printing step 5 as though it had worked is
+ * the one thing that is not acceptable: the teacher would find out in front of
+ * the class.
+ */
+function failureWarning(step: LessonStep, s: Strings): string[] {
+  const verification = step.verification;
+  if (!verification || verification.outcome === 'ok') return [];
+
+  const reasons: string[] = [
+    ...verification.applied.failed.map(
+      (failed) => `${s.refusedOp}${s.labelSeparator}${failed.op.op} - ${failed.error}`,
+    ),
+    ...(verification.validate?.errors ?? []).map(
+      (error) => `${s.graphCheck}${s.labelSeparator}${error}`,
+    ),
+  ];
+  if (verification.run) {
+    reasons.push(`${s.runResult}${s.labelSeparator}${s.runStatus[verification.run.status]}`);
+    // Verbatim, as the type asks: paraphrasing an unmet expectation loses the
+    // numbers that make it actionable.
+    reasons.push(...verification.run.unmet.map((text) => `${s.unmet}${s.labelSeparator}${text}`));
+  }
+
+  return [
+    '<div class="warn">',
+    `<p><strong>${escapeHtml(s.notVerified)}</strong></p>`,
+    ...listOf(reasons),
+    '</div>',
+  ];
+}
+
+/** A list, or nothing at all when there is nothing to list. */
+function listOf(items: string[]): string[] {
+  if (items.length === 0) return [];
+  return ['<ul>', ...items.map((item) => `<li>${escapeHtml(item)}</li>`), '</ul>'];
+}
+
+/**
+ * What a milestone was expected to produce.
+ *
+ * A bound with the reason for it attached — "guessing at random costs about
+ * ln(10)" — is the difference between a number a teacher can defend in front
+ * of a class and one they have to take on trust.
+ */
+function expectedMetrics(step: LessonStep, s: Strings): string[] {
+  const metrics = step.expected.metrics ?? [];
+  if (metrics.length === 0) return [];
+
+  const items = metrics.map((metric) => {
+    const bounds: string[] = [];
+    if (metric.min !== undefined) bounds.push(`≥ ${metric.min}`);
+    if (metric.max !== undefined) bounds.push(`≤ ${metric.max}`);
+    const bound = bounds.length === 0 ? '' : ` ${bounds.join(', ')}`;
+    const note = metric.note ? s.note(metric.note) : '';
+    return `<li>${escapeHtml(metric.name + bound + note)}</li>`;
+  });
+
+  return [
+    '<div class="note">',
+    `<strong>${escapeHtml(s.metrics)}</strong>`,
+    '<ul class="metrics">',
+    ...items,
+    '</ul>',
+    '</div>',
+  ];
+}
+
+/** What the milestone actually did, when the replay pass recorded a run. */
+function recordedRun(step: LessonStep, s: Strings): string[] {
+  const run = step.verification?.run;
+  if (!run) return [];
+
+  const numbers = Object.entries(run.finalMetrics)
+    .map(([name, value]) => `${name} = ${value}`)
+    .join(s.listSeparator);
+  const summary = s.runSummary(s.runStatus[run.status], (run.durationMs / 1000).toFixed(1), numbers);
+  return [
+    `<p class="recorded"><strong>${escapeHtml(s.recorded)}</strong>`
+      + `${escapeHtml(s.labelSeparator + summary)}</p>`,
+  ];
 }
 
 /**

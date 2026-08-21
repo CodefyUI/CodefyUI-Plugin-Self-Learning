@@ -57,6 +57,11 @@ const EN = {
   'shot.done': 'Took {n} screenshots.',
   'shot.failed': 'Screenshots failed: {error}',
   'shot.open': 'Open',
+  'export.building': 'Packaging the lesson...',
+  'export.ready': 'Lesson ready: {n} files.',
+  'export.download': 'Download the lesson',
+  'export.failed': 'Could not package the lesson: {error}',
+  'run.milestone': 'Running the milestone...',
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -95,6 +100,11 @@ const ZH: Record<MessageKey, string> = {
   'shot.done': '拍好 {n} 張截圖。',
   'shot.failed': '截圖失敗：{error}',
   'shot.open': '開啟',
+  'export.building': '正在打包教材...',
+  'export.ready': '教材完成，共 {n} 個檔案。',
+  'export.download': '下載教材',
+  'export.failed': '打包失敗：{error}',
+  'run.milestone': '正在執行里程碑...',
 };
 
 export function createTranslator(locale: Locale) {

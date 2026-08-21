@@ -1,7 +1,8 @@
 import { absorbRefs, rewriteOps, type RefBindings } from '../core/lesson/refs';
-import type { GraphPort, ValidatePort } from '../host/ports';
+import { unmetExpectations } from '../core/lesson/metrics';
+import type { GraphPort, RunPort, ValidatePort } from '../host/ports';
 import type { GraphOp } from '../sdk/types';
-import type { OpFailure, StepCheckpoint, StepVerification } from '../core/lesson/types';
+import type { ExpectedOutcome, OpFailure, StepCheckpoint, StepVerification } from '../core/lesson/types';
 
 /** The part of a lesson step this phase needs. */
 export interface ReplayStep {
@@ -10,9 +11,11 @@ export interface ReplayStep {
   /** In ref-space. Rewritten to real ids batch by batch. */
   ops: GraphOp[];
   checkpoint: StepCheckpoint;
+  /** Milestones only: the numbers the lesson claims this step produces. */
+  expected?: ExpectedOutcome;
 }
 
-export type ReplayPhaseName = 'clearing' | 'applying' | 'checking' | 'done';
+export type ReplayPhaseName = 'clearing' | 'applying' | 'checking' | 'running' | 'done';
 
 export interface ReplayEvent {
   phase: ReplayPhaseName;
@@ -25,6 +28,14 @@ export interface ReplayDeps {
   validate: ValidatePort;
   onProgress?: (event: ReplayEvent) => void;
   signal?: AbortSignal;
+  /**
+   * Supplied only when milestones should really execute.
+   *
+   * The screenshot pass replays the same lesson to photograph it and has no
+   * business spending minutes retraining a model to do that, so it leaves this
+   * out and every milestone degrades to a graph check.
+   */
+  run?: RunPort;
   /**
    * How long to hold on a finished step before starting the next one.
    *
@@ -71,7 +82,7 @@ export async function replayLesson(
   steps: ReplayStep[],
   deps: ReplayDeps,
 ): Promise<StepVerification[]> {
-  const { graph, validate, onProgress, signal, paceMs, pace = sleep } = deps;
+  const { graph, validate, onProgress, signal, paceMs, pace = sleep, run } = deps;
   const report: StepVerification[] = [];
   const bindings: RefBindings = deps.bindings ?? new Map();
 
@@ -120,6 +131,37 @@ export async function replayLesson(
         report.push(verification);
         onProgress?.({ phase: 'done', stepId: step.id, stepIndex: step.index });
         break;
+      }
+
+      // Only now, and only if the graph checks out: submitting a graph the
+      // validator already rejected buys a slower version of the same error.
+      if (step.checkpoint.kind === 'run' && run) {
+        onProgress?.({ phase: 'running', stepId: step.id, stepIndex: step.index });
+        const outcome = await run.run(graph.snapshot(), step.checkpoint.options, {
+          timeoutMs: step.checkpoint.timeoutMs,
+          ...(signal ? { signal } : {}),
+        });
+        const unmet = unmetExpectations(step.expected?.metrics, outcome.finalMetrics);
+        verification.run = {
+          runId: outcome.runId,
+          status: outcome.status,
+          durationMs: outcome.durationMs,
+          finalMetrics: outcome.finalMetrics,
+          unmet,
+        };
+
+        if (outcome.status !== 'succeeded') {
+          // A milestone is the lesson promising a student that pressing Run
+          // here works. Shipping one that does not is worse than shipping no
+          // lesson at all.
+          verification.outcome = 'hard-fail';
+          report.push(verification);
+          onProgress?.({ phase: 'done', stepId: step.id, stepIndex: step.index });
+          break;
+        }
+        // A number out of range is worth telling the teacher and not worth
+        // discarding a graph that demonstrably runs.
+        if (unmet.length > 0) verification.outcome = 'soft-fail';
       }
     }
 
