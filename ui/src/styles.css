@@ -85,3 +85,6 @@
 .sl-step-state { color: var(--text-secondary, #a0a0a8); white-space: nowrap; }
 .sl-step[data-state='ok'] .sl-step-state     { color: var(--status-success, #4a9d5f); }
 .sl-step[data-state='failed'] .sl-step-state { color: var(--status-error, #d05353); }
+
+.sl-shot { color: var(--accent-primary, #4ea8de); text-decoration: none; }
+.sl-shot:hover { text-decoration: underline; }

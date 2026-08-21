@@ -268,3 +268,83 @@ describe('replay phase', () => {
     expect(report).toHaveLength(1);
   });
 });
+
+describe('replay pacing', () => {
+  it('pauses between steps so a person can watch the graph grow', async () => {
+    // Without this the whole lesson lands in one frame and every row turns
+    // green at once, which tells a viewer nothing about what each step did.
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, CLEAN);
+    const waits: number[] = [];
+
+    await replayLesson(twoStepLesson(), {
+      graph: canvas.port,
+      validate: validator.port,
+      paceMs: 700,
+      pace: async (ms) => { waits.push(ms); },
+    });
+
+    // One pause, between the two steps - not a trailing one after the last.
+    expect(waits).toEqual([700]);
+  });
+
+  it('does not pause at all when no pace is asked for', async () => {
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, CLEAN);
+    const waits: number[] = [];
+
+    await replayLesson(twoStepLesson(), {
+      graph: canvas.port,
+      validate: validator.port,
+      pace: async (ms) => { waits.push(ms); },
+    });
+
+    expect(waits).toEqual([]);
+  });
+
+  it('skips the pause after a step that failed, because the run is over', async () => {
+    const canvas = fakeCanvas();
+    const validator = fakeValidator({ valid: false, errors: ['no entry points'] });
+    const waits: number[] = [];
+
+    await replayLesson(twoStepLesson(), {
+      graph: canvas.port,
+      validate: validator.port,
+      paceMs: 700,
+      pace: async (ms) => { waits.push(ms); },
+    });
+
+    expect(waits).toEqual([]);
+  });
+});
+
+describe('replay bindings', () => {
+  it('fills a caller-supplied ref map, so the caller can find the nodes afterwards', async () => {
+    // Everything downstream of the replay - the screenshots, the answer key,
+    // the exercise - has to talk about the nodes that ended up on the canvas,
+    // and their ids were minted during the replay. Handing the map in rather
+    // than returning it lets the caller keep it across a retry.
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, CLEAN);
+    const bindings = new Map<string, string>();
+
+    await replayLesson(twoStepLesson(), {
+      graph: canvas.port, validate: validator.port, bindings,
+    });
+
+    expect(bindings.get('start')).toBe('real-1');
+    expect(bindings.get('dataset')).toBe('real-2');
+  });
+
+  it('keeps working when the caller does not want the map', async () => {
+    const canvas = fakeCanvas();
+    const validator = fakeValidator(CLEAN, CLEAN);
+
+    const report = await replayLesson(twoStepLesson(), {
+      graph: canvas.port, validate: validator.port,
+    });
+
+    expect(report.every((s) => s.outcome === 'ok')).toBe(true);
+  });
+});
+

@@ -53,6 +53,10 @@ const EN = {
   'step.failed': 'failed',
   'step.milestone': 'milestone',
   'step.mayFail': 'expected to report errors',
+  'shot.taking': 'Photographing step {n} of {total}...',
+  'shot.done': 'Took {n} screenshots.',
+  'shot.failed': 'Screenshots failed: {error}',
+  'shot.open': 'Open',
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -87,6 +91,10 @@ const ZH: Record<MessageKey, string> = {
   'step.failed': '失敗',
   'step.milestone': '里程碑',
   'step.mayFail': '這一步預期會報錯',
+  'shot.taking': '正在拍第 {n} 步，共 {total} 步...',
+  'shot.done': '拍好 {n} 張截圖。',
+  'shot.failed': '截圖失敗：{error}',
+  'shot.open': '開啟',
 };
 
 export function createTranslator(locale: Locale) {

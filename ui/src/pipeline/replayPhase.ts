@@ -25,7 +25,28 @@ export interface ReplayDeps {
   validate: ValidatePort;
   onProgress?: (event: ReplayEvent) => void;
   signal?: AbortSignal;
+  /**
+   * How long to hold on a finished step before starting the next one.
+   *
+   * A lesson replays in a few hundred milliseconds, which is the wrong speed
+   * for the one thing this is for: watching a graph get built. Left unset the
+   * replay runs flat out, which is what the verification passes want.
+   */
+  paceMs?: number;
+  /** Injected so tests assert the pauses without waiting for them. */
+  pace?: (ms: number) => Promise<void>;
+  /**
+   * Filled in as nodes are created, so the caller ends up holding the map
+   * from lesson refs to the ids the canvas actually minted.
+   *
+   * Everything downstream needs it — the screenshots mask nodes by id, the
+   * exercise cuts nodes by id — and passing it in rather than returning it
+   * means a caller retrying a replay keeps whatever the last attempt learned.
+   */
+  bindings?: RefBindings;
 }
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * Rebuild a lesson on the canvas, one step at a time, checking as it goes.
@@ -50,9 +71,9 @@ export async function replayLesson(
   steps: ReplayStep[],
   deps: ReplayDeps,
 ): Promise<StepVerification[]> {
-  const { graph, validate, onProgress, signal } = deps;
+  const { graph, validate, onProgress, signal, paceMs, pace = sleep } = deps;
   const report: StepVerification[] = [];
-  const bindings: RefBindings = new Map();
+  const bindings: RefBindings = deps.bindings ?? new Map();
 
   onProgress?.({ phase: 'clearing' });
   graph.apply([{ op: 'clear_graph' }]);
@@ -104,6 +125,12 @@ export async function replayLesson(
 
     report.push(verification);
     onProgress?.({ phase: 'done', stepId: step.id, stepIndex: step.index });
+
+    // After the step, not before: the pause is there so the viewer can look at
+    // what just appeared. Skipped on the last step, where it would only delay
+    // the report.
+    const isLast = step === steps[steps.length - 1];
+    if (paceMs && paceMs > 0 && !isLast && !signal?.aborted) await pace(paceMs);
   }
 
   return report;
