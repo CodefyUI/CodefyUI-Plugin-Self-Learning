@@ -29,6 +29,15 @@ export interface ProduceInput {
   /** A grouping and prose - hand-written, or from the decompose phase. */
   draft: LessonPlanDraft;
   provenance: { provider: string; model: string; toolRounds: number; repairs: number };
+  /**
+   * Set when the caller already backed the canvas up and cleared it.
+   *
+   * The generator has to do that BEFORE the build phase, or the model builds
+   * on top of the teacher's work; by the time the lesson is produced the only
+   * thing on the canvas is the graph we just generated, and backing that up
+   * would leave a second copy of it in the graph list for no reason.
+   */
+  alreadyPrepared?: boolean;
 }
 
 export interface ProduceHandlers {
@@ -89,7 +98,7 @@ export async function produceLesson(
   // Only when there is something to lose. An empty canvas needs no backup, and
   // writing one anyway would litter the graph list.
   const current = graphPort.snapshot();
-  if (current.nodes.length > 0 || current.edges.length > 0) {
+  if (!input.alreadyPrepared && (current.nodes.length > 0 || current.edges.length > 0)) {
     const saved = await backupCanvas(api, current, new Date());
     if (!saved.ok) {
       api.ui.toast(say.backupFailed(saved.error), 'error');

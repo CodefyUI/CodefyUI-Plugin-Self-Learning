@@ -67,18 +67,29 @@ out", "the model's grouping misses a node" — runs in a test with no editor.
 
 ## Build stages
 
-Stage 0 is done. The rest are ordered so the LLM is the LAST dependency added:
-everything downstream is proven against a hand-written lesson fixture first, so
-when the model arrives the model is the only variable.
+All nine are done. They were ordered so the model was the LAST dependency
+added: everything downstream was proven against a hand-written lesson fixture
+first, so when the model arrived it was the only new variable.
 
-0. plugin shell, apiVersion gate, SDK drift guard — **done**
+0. plugin shell, apiVersion gate, SDK drift guard
 1. replay engine driven by a fixture, no LLM
 2. milestone runs
 3. screenshots
-4. architecture diagram (vendored `exportDiagram`) as the header image and the
-   automatic fallback when a capture fails its self-check
+4. architecture diagram (vendored `exportDiagram`) as header image and fallback
 5. Markdown, glossary annotation, ZIP, download
-6. printable HTML and print-to-PDF; then hole punching and the answer key
+6. printable HTML and print-to-PDF; hole punching and the answer key
 7. LLM decompose phase
 8. LLM build phase
-9. hardening: resume after reload, cancellation everywhere, docs
+9. hardening: the canvas handover, cancellation, docs
+
+The fixture stays. `produceLesson` is shared by the generator and the demo
+deliberately: a demo that took its own path would only prove that the demo
+works.
+
+## The order the canvas is handed over in
+
+`prepareCanvas` runs BEFORE the build phase, not after. `buildGraph`
+deliberately does not clear the canvas — clearing is the plugin's decision —
+so a model asked to build on a canvas that still holds the teacher's work
+would wire its nodes in among theirs and then validate the mixture. The backup
+is the only way back, and a failed backup stops the run.

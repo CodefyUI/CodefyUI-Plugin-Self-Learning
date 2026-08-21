@@ -5,6 +5,7 @@ import { BlockOpenError, createGraphPort } from '../../host/hostGraph';
 import { createLlmPort } from '../../host/hostLlm';
 import { createRunPort } from '../../host/hostRun';
 import { createValidatePort } from '../../host/hostValidate';
+import { prepareCanvas } from '../../host/prepareCanvas';
 import { loadSettings } from '../../host/settingsStore';
 import { buildGraph } from '../../pipeline/buildPhase';
 import { decomposeGraph } from '../../pipeline/decomposePhase';
@@ -45,6 +46,23 @@ export function ComposePanel({ api, t }: { api: CodefyUIPluginAPI; t: Translator
     setSteps([]);
 
     try {
+      // Before the build phase, not after: buildGraph deliberately does not
+      // clear the canvas, so a model asked to build on top of the teacher's
+      // work would wire its nodes in among theirs and validate the mixture.
+      const prepared = await prepareCanvas(api);
+      if (!prepared.ok) {
+        api.ui.toast(
+          prepared.reason === 'block-open'
+            ? t('replay.blocked')
+            : t('replay.backupFailed', { error: prepared.error ?? '' }),
+          prepared.reason === 'block-open' ? 'warning' : 'error',
+        );
+        return;
+      }
+      if (prepared.backedUpAs) {
+        api.ui.toast(t('replay.backedUp', { name: prepared.backedUpAs }), 'info');
+      }
+
       const settings = loadSettings(api);
       const llm = createLlmPort(api);
       const graphPort = createGraphPort(api);
@@ -112,6 +130,7 @@ export function ComposePanel({ api, t }: { api: CodefyUIPluginAPI; t: Translator
           toolRounds: built.turns,
           repairs: decomposed.attempts - 1,
         },
+        alreadyPrepared: true,
       });
     } catch (err) {
       if (err instanceof BlockOpenError) api.ui.toast(t('replay.blocked'), 'warning');
