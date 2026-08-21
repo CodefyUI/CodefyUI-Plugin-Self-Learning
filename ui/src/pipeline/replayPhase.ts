@@ -1,0 +1,110 @@
+import { absorbRefs, rewriteOps, type RefBindings } from '../core/lesson/refs';
+import type { GraphPort, ValidatePort } from '../host/ports';
+import type { GraphOp } from '../sdk/types';
+import type { OpFailure, StepCheckpoint, StepVerification } from '../core/lesson/types';
+
+/** The part of a lesson step this phase needs. */
+export interface ReplayStep {
+  id: string;
+  index: number;
+  /** In ref-space. Rewritten to real ids batch by batch. */
+  ops: GraphOp[];
+  checkpoint: StepCheckpoint;
+}
+
+export type ReplayPhaseName = 'clearing' | 'applying' | 'checking' | 'done';
+
+export interface ReplayEvent {
+  phase: ReplayPhaseName;
+  stepId?: string;
+  stepIndex?: number;
+}
+
+export interface ReplayDeps {
+  graph: GraphPort;
+  validate: ValidatePort;
+  onProgress?: (event: ReplayEvent) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Rebuild a lesson on the canvas, one step at a time, checking as it goes.
+ *
+ * This is the engine the whole product rests on: the same walk produces the
+ * demo a teacher watches, the graphs each milestone is verified against, and
+ * the canvas states the screenshots are taken from.
+ *
+ * Two properties are deliberate.
+ *
+ * ONE BATCH PER STEP. The editor keeps 50 undo snapshots and pushes exactly
+ * one per mutating `applyOperations` call, so a chatty replay would quietly
+ * erase the user's own history. A step is a batch; nothing is split.
+ *
+ * A REFUSED OPERATION STOPS THE REPLAY. The host skips a failing op and
+ * carries on with the rest of the batch, which is right for an agent that can
+ * self-correct and wrong here: continuing would leave a canvas that is neither
+ * the previous step nor the next one, and the screenshots after it would show
+ * a graph no lesson describes.
+ */
+export async function replayLesson(
+  steps: ReplayStep[],
+  deps: ReplayDeps,
+): Promise<StepVerification[]> {
+  const { graph, validate, onProgress, signal } = deps;
+  const report: StepVerification[] = [];
+  const bindings: RefBindings = new Map();
+
+  onProgress?.({ phase: 'clearing' });
+  graph.apply([{ op: 'clear_graph' }]);
+
+  for (const step of steps) {
+    if (signal?.aborted) break;
+
+    onProgress?.({ phase: 'applying', stepId: step.id, stepIndex: step.index });
+
+    // Throws before anything is applied when a ref is unbound, which is much
+    // kinder than half a step landing on the canvas.
+    const ops = rewriteOps(step.ops, bindings);
+    const result = graph.apply(ops);
+    absorbRefs(ops, result, bindings);
+
+    const failed: OpFailure[] = result.results
+      .filter((r) => !r.ok)
+      .map((r) => ({ index: r.index, op: ops[r.index]!, error: r.error ?? 'refused' }));
+
+    const verification: StepVerification = {
+      attemptedAt: new Date().toISOString(),
+      applied: { ok: result.results.length - failed.length, failed },
+      outcome: 'ok',
+    };
+
+    if (failed.length > 0) {
+      verification.outcome = 'hard-fail';
+      report.push(verification);
+      onProgress?.({ phase: 'done', stepId: step.id, stepIndex: step.index });
+      break;
+    }
+
+    if (step.checkpoint.kind !== 'skip') {
+      onProgress?.({ phase: 'checking', stepId: step.id, stepIndex: step.index });
+      const verdict = await validate.validate(graph.snapshot());
+      verification.validate = verdict;
+
+      // A `may-fail` step is one whose graph is INTENDED to be incomplete, so
+      // its errors are the lesson's material rather than a defect. Recording
+      // them and continuing is the point; a lesson that hid them would teach
+      // students to be surprised by the error message later.
+      if (!verdict.valid && step.checkpoint.kind !== 'may-fail') {
+        verification.outcome = 'hard-fail';
+        report.push(verification);
+        onProgress?.({ phase: 'done', stepId: step.id, stepIndex: step.index });
+        break;
+      }
+    }
+
+    report.push(verification);
+    onProgress?.({ phase: 'done', stepId: step.id, stepIndex: step.index });
+  }
+
+  return report;
+}
