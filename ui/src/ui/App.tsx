@@ -1,6 +1,7 @@
 import React from 'react';
 import type { CodefyUIPluginAPI } from '../sdk';
 import { createTranslator, detectLocale, type Translator } from './i18n';
+import { ReplayPanel } from './panels/ReplayPanel';
 
 /**
  * Stage 0 shell: proves the plugin is alive and wired to the live editor.
@@ -57,6 +58,8 @@ export function App({ api, onClose }: { api: CodefyUIPluginAPI; onClose: () => v
       <p className="sl-note" data-tone={empty ? 'ok' : 'warn'}>
         {empty ? t('canvas.empty') : t('canvas.busyWarning')}
       </p>
+
+      <ReplayPanel api={api} t={t} />
     </div>
   );
 }

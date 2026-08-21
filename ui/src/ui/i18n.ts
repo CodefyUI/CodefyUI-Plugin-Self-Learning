@@ -37,7 +37,22 @@ const EN = {
     'This plugin needs a newer CodefyUI: plugin API {required} or later, but this editor reports {actual}.',
   'canvas.busyWarning':
     'The canvas is not empty. Generating a lesson replaces it — open a new tab first.',
-  'canvas.empty': 'Canvas is empty — ready to generate.',
+  'canvas.empty': 'Canvas is empty - ready to generate.',
+  'replay.run': 'Replay the demo lesson',
+  'replay.running': 'Replaying...',
+  'replay.subtitle': 'Builds the fixture lesson on the canvas, one step at a time.',
+  'replay.blocked': 'Step out of the block first - edits would land inside it.',
+  'replay.backedUp': 'Your canvas was saved as {name}. Open it from File > Load to get it back.',
+  'replay.backupFailed': 'Could not back up your canvas ({error}), so nothing was touched.',
+  'replay.compileFailed': 'The demo lesson did not pass its own checks: {first}',
+  'replay.finished': 'Replayed {ok} of {total} steps.',
+  'step.pending': 'waiting',
+  'step.applying': 'placing nodes',
+  'step.checking': 'checking',
+  'step.ok': 'ok',
+  'step.failed': 'failed',
+  'step.milestone': 'milestone',
+  'step.mayFail': 'expected to report errors',
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -57,6 +72,21 @@ const ZH: Record<MessageKey, string> = {
   'gate.tooOld': '這個外掛需要較新的 CodefyUI：外掛介面要 {required} 版以上，但這個編輯器回報的是 {actual}。',
   'canvas.busyWarning': '畫布上還有東西。產生教材會蓋掉它——請先開一個新分頁。',
   'canvas.empty': '畫布是空的，可以開始產生。',
+  'replay.run': '重播示範課程',
+  'replay.running': '重播中...',
+  'replay.subtitle': '把示範課程一步一步蓋在畫布上。',
+  'replay.blocked': '請先離開區塊——在區塊裡編輯會蓋在裡面。',
+  'replay.backedUp': '你原本的畫布已存成 {name}，可以從「檔案 > 載入」拿回來。',
+  'replay.backupFailed': '備份失敗（{error}），所以什麼都沒有動。',
+  'replay.compileFailed': '示範課程沒通過自己的檢查：{first}',
+  'replay.finished': '{total} 步中完成了 {ok} 步。',
+  'step.pending': '等待中',
+  'step.applying': '放節點',
+  'step.checking': '檢查中',
+  'step.ok': '完成',
+  'step.failed': '失敗',
+  'step.milestone': '里程碑',
+  'step.mayFail': '這一步預期會報錯',
 };
 
 export function createTranslator(locale: Locale) {

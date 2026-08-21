@@ -105,6 +105,18 @@ describe('checkPartition', () => {
     expect(issues[0]!.message).toContain('dropout');
   });
 
+  it('names a ref one step lists twice', () => {
+    const issues = checkPartition(
+      makeCtx([['start', 'dataset', 'dataset'], ['conv'], ['loop']]),
+    );
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.steps).toEqual([0]);
+    expect(issues[0]!.refs).toEqual(['dataset']);
+    expect(issues[0]!.message).toContain('dataset');
+    expect(issues[0]!.message).toContain('more than once');
+  });
+
   it('accepts a grouping that covers every node exactly once', () => {
     expect(checkPartition(makeCtx([['start', 'dataset'], ['conv'], ['loop']]))).toEqual([]);
   });
@@ -151,6 +163,15 @@ describe('checkPrefixClosure', () => {
     // data edge in that shape would be a hard failure; a trigger edge is not
     // one, and lint.ts is where trigger wiring is judged instead.
     expect(checkPrefixClosure(makeCtx([['dataset', 'conv', 'loop'], ['start']]))).toEqual([]);
+  });
+
+  it('says so plainly when the input is in no step at all', () => {
+    const issues = checkPrefixClosure(makeCtx([['conv', 'loop']]));
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.refs).toEqual(['dataset', 'conv']);
+    expect(issues[0]!.message).toContain('dataset');
+    expect(issues[0]!.message).toContain('no step');
   });
 
   it('accepts a grouping that follows the build order', () => {
