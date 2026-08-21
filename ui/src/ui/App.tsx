@@ -1,23 +1,25 @@
 import React from 'react';
 import type { CodefyUIPluginAPI } from '../sdk';
 import { createTranslator, detectLocale, type Translator } from './i18n';
+import { ComposePanel } from './panels/ComposePanel';
 import { ReplayPanel } from './panels/ReplayPanel';
+import { SettingsPanel } from './panels/SettingsPanel';
 
 /**
- * Stage 0 shell: proves the plugin is alive and wired to the live editor.
+ * The panel.
  *
- * Every fact shown here is one the pipeline will later depend on — the API
- * version, the node catalog, what is on the canvas, and whether the user is
- * standing inside a block. Showing them now means a broken assumption is
- * visible before any code relies on it.
+ * The four facts along the top are not decoration: they are the assumptions
+ * the whole pipeline rests on — the plugin API version, the node catalog it
+ * will offer the model, what is on the canvas it is about to take over, and
+ * whether the user is standing inside a block. Showing them means a broken one
+ * is visible before a generation runs into it.
  */
 export function App({ api, onClose }: { api: CodefyUIPluginAPI; onClose: () => void }) {
   const t: Translator = React.useMemo(() => createTranslator(detectLocale()), []);
   const [tick, setTick] = React.useState(0);
 
-  // The editor fires this for our own writes too, so it is a repaint signal,
-  // not an "the user did something" signal. Stage 5 adds the suppression
-  // window that tells those apart.
+  // The editor fires this for our own writes too, so it is a repaint signal
+  // rather than an "the user did something" signal.
   React.useEffect(() => api.graph.onGraphChanged(() => setTick((n) => n + 1)), [api]);
 
   const graph = React.useMemo(() => api.graph.getGraph(), [api, tick]);
@@ -59,7 +61,17 @@ export function App({ api, onClose }: { api: CodefyUIPluginAPI; onClose: () => v
         {empty ? t('canvas.empty') : t('canvas.busyWarning')}
       </p>
 
-      <ReplayPanel api={api} t={t} />
+      <ComposePanel api={api} t={t} />
+
+      <details className="sl-disclosure">
+        <summary>{t('compose.settings')}</summary>
+        <SettingsPanel api={api} t={t} />
+      </details>
+
+      <details className="sl-disclosure">
+        <summary>{t('compose.demo')}</summary>
+        <ReplayPanel api={api} t={t} />
+      </details>
     </div>
   );
 }

@@ -62,6 +62,27 @@ const EN = {
   'export.download': 'Download the lesson',
   'export.failed': 'Could not package the lesson: {error}',
   'run.milestone': 'Running the milestone...',
+  'settings.provider': 'Provider',
+  'settings.model': 'Model',
+  'settings.apiKey': 'API key',
+  'settings.baseUrl': 'Endpoint',
+  'settings.keyPlaintext':
+    'Stored in this browser, in plain text. Anything else running as you can read it.',
+  'settings.loadModels': 'List the models',
+  'settings.loadingModels': 'Asking...',
+  'settings.modelsFailed': 'Could not list the models: {error}',
+  'settings.codexSignedIn': 'Signed in to ChatGPT {account}',
+  'settings.codexSignedOut':
+    'Not signed in. Sign in to ChatGPT from the editor Settings; this provider needs no key.',
+  'compose.problem': 'What should the lesson teach?',
+  'compose.placeholder': 'Train a small CNN on MNIST and plot the loss',
+  'compose.generate': 'Generate a lesson',
+  'compose.building': 'Building the graph, turn {turn} of {max}...',
+  'compose.decomposing': 'Splitting it into teaching steps...',
+  'compose.buildFailed': 'Could not build a working graph: {reason}',
+  'compose.needsProblem': 'Type what the lesson should teach first.',
+  'compose.settings': 'Model settings',
+  'compose.demo': 'Or replay the built-in demo',
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -105,6 +126,25 @@ const ZH: Record<MessageKey, string> = {
   'export.download': '下載教材',
   'export.failed': '打包失敗：{error}',
   'run.milestone': '正在執行里程碑...',
+  'settings.provider': '服務商',
+  'settings.model': '模型',
+  'settings.apiKey': 'API 金鑰',
+  'settings.baseUrl': '端點網址',
+  'settings.keyPlaintext': '金鑰以明文存在這個瀏覽器裡，任何以你的身分執行的程式都讀得到。',
+  'settings.loadModels': '列出可用模型',
+  'settings.loadingModels': '查詢中...',
+  'settings.modelsFailed': '查不到模型清單：{error}',
+  'settings.codexSignedIn': '已登入 ChatGPT {account}',
+  'settings.codexSignedOut': '尚未登入。請在編輯器的設定裡登入 ChatGPT，這個服務商不需要金鑰。',
+  'compose.problem': '這堂課要教什麼？',
+  'compose.placeholder': '用 MNIST 訓練一個小型卷積網路，並把損失畫出來',
+  'compose.generate': '產生教材',
+  'compose.building': '正在建圖，第 {turn} 輪，最多 {max} 輪...',
+  'compose.decomposing': '正在拆成教學步驟...',
+  'compose.buildFailed': '建不出可以執行的圖：{reason}',
+  'compose.needsProblem': '請先寫下這堂課要教什麼。',
+  'compose.settings': '模型設定',
+  'compose.demo': '或者重播內建的示範課程',
 };
 
 export function createTranslator(locale: Locale) {
