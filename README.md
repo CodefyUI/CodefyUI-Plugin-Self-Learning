@@ -1,4 +1,4 @@
-# CodefyUI-Self-Learning
+# CodefyUI-Plugin-Self-Learning
 
 Turn a free-form machine-learning problem into a step-by-step CodefyUI lesson.
 
@@ -25,7 +25,7 @@ trusted.
 ## Install
 
 ```
-cdui plugin install CodefyUI/CodefyUI-Self-Learning
+cdui plugin install CodefyUI/CodefyUI-Plugin-Self-Learning
 ```
 
 Requires CodefyUI with plugin API version 4 or later (`api.graph.getView`). The

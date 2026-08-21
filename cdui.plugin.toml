@@ -7,7 +7,7 @@ schema_version  = 1
 requires_codefyui = ">=2.2.0"
 authors         = ["treeleaves30760"]
 license         = "MIT"
-homepage        = "https://github.com/CodefyUI/CodefyUI-Self-Learning"
+homepage        = "https://github.com/CodefyUI/CodefyUI-Plugin-Self-Learning"
 
 [frontend]
 entry = "frontend/index.js"
