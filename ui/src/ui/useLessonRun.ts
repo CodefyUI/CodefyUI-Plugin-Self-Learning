@@ -1,4 +1,8 @@
 import React from 'react';
+import { createCapturePort } from '../host/capture';
+import { createGraphPort } from '../host/hostGraph';
+import { createRunPort } from '../host/hostRun';
+import { createValidatePort } from '../host/hostValidate';
 import type { CodefyUIPluginAPI } from '../sdk/types';
 import {
   produceLesson,
@@ -37,7 +41,15 @@ export function useLessonRun(api: CodefyUIPluginAPI, t: Translator) {
     setNote(null);
     setArchive(undefined);
     try {
-      const produced = await produceLesson(api, input, {
+      const produced = await produceLesson(api, {
+        // Built here, where there is an editor to build them from, and handed
+        // down - so the module that decides when to back up and when to stop
+        // can be tested without one.
+        graph: createGraphPort(api),
+        validate: createValidatePort(api),
+        run: createRunPort(api),
+        capture: createCapturePort(),
+      }, input, {
         onNote: setNote,
         onStepState: (id, state) =>
           // A step that already failed stays failed: a later progress event

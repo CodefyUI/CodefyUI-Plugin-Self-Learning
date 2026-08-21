@@ -39,6 +39,23 @@ export default defineConfig(({ command }) => ({
         // Covered by docs/manual-test-plan.md instead.
         'src/host/capture.ts',
         'src/host/download.ts',
+        // Type declarations and nothing else - the seam every phase is written
+        // against. It compiles to an empty module, so it can only ever report
+        // as a hole that no test is able to fill.
+        'src/host/ports.ts',
+        // Presentation and React glue. Every decision these make is taken
+        // somewhere that IS tested: prepareCanvas hands the canvas over,
+        // buildPhase builds the graph, produceLesson decides what stops a run
+        // and what goes in the archive. What is left here is markup, form
+        // state and wiring, which a test could only assert by restating it.
+        //
+        // Worth knowing what that costs: the one rule with judgement in it is
+        // two lines of useLessonRun - a step that has already failed stays
+        // failed, so a later progress event cannot paint over the reason a run
+        // stopped - and reaching it needs a render harness.
+        'src/ui/App.tsx',
+        'src/ui/panels/*.tsx',
+        'src/ui/useLessonRun.ts',
       ],
       thresholds: {
         statements: 90,
