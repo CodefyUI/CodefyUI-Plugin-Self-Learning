@@ -2,11 +2,9 @@ import { buildLessonArchive } from '../core/bundle/lessonArchive';
 import { compileLesson, type CompileResult } from '../core/lesson/compile';
 import type { Lesson, LessonPlanDraft, Locale } from '../core/lesson/types';
 import { backupCanvas } from '../host/backup';
-import { createCapturePort, type StepImage } from '../host/capture';
+import type { CapturePort, StepImage } from '../host/capture';
 import { toDataUrl } from '../host/download';
-import { createGraphPort } from '../host/hostGraph';
-import { createRunPort } from '../host/hostRun';
-import { createValidatePort } from '../host/hostValidate';
+import type { GraphPort, RunPort, ValidatePort } from '../host/ports';
 import { assembleLesson } from '../pipeline/assembleLesson';
 import { captureSteps } from '../pipeline/capturePhase';
 import { replayLesson, type ReplayStep } from '../pipeline/replayPhase';
@@ -38,6 +36,21 @@ export interface ProduceInput {
    * would leave a second copy of it in the graph list for no reason.
    */
   alreadyPrepared?: boolean;
+}
+
+/**
+ * The world, handed in rather than reached for.
+ *
+ * Every other phase in this pipeline takes its ports as arguments, and this
+ * one was building its own - which made the module that decides when to back
+ * up, when to stop, and what goes in the archive the one module none of those
+ * decisions could be tested against.
+ */
+export interface ProducePorts {
+  graph: GraphPort;
+  validate: ValidatePort;
+  run: RunPort;
+  capture: CapturePort;
 }
 
 export interface ProduceHandlers {
@@ -78,11 +91,12 @@ export interface Produced {
  */
 export async function produceLesson(
   api: CodefyUIPluginAPI,
+  ports: ProducePorts,
   input: ProduceInput,
   handlers: ProduceHandlers,
 ): Promise<Produced> {
   const { onNote, onStepState, onShots, say } = handlers;
-  const graphPort = createGraphPort(api);
+  const graphPort = ports.graph;
 
   const compiled = compileLesson({ graph: input.graph, draft: input.draft });
   if (compiled.issues.length > 0) {
@@ -114,8 +128,8 @@ export async function produceLesson(
   const bindings = new Map<string, string>();
   const report = await replayLesson(steps, {
     graph: graphPort,
-    validate: createValidatePort(api),
-    run: createRunPort(api),
+    validate: ports.validate,
+    run: ports.run,
     bindings,
     paceMs: WATCH_PACE_MS,
     onProgress: (e) => {
@@ -141,8 +155,13 @@ export async function produceLesson(
 
   // Only photograph a lesson that actually built. A picture of a half-applied
   // canvas is worse than no picture: it looks finished.
+  //
+  // This one is for the camera, and ONLY for the camera: masking hides nodes
+  // by the id the canvas knows them by, and the replay minted every one of
+  // those ids a moment ago. The lesson itself is assembled from the graph it
+  // was compiled from, below.
   const finalGraph = graphPort.snapshot();
-  const images = await photograph(api, compiled, finalGraph, bindings, handlers);
+  const images = await photograph(api, ports.capture, compiled, finalGraph, bindings, handlers);
   if (!images) return { compiled, stoppedBecause: 'screenshots' };
 
   onNote(say.exportBuilding);
@@ -151,7 +170,12 @@ export async function produceLesson(
     const lesson = assembleLesson({
       problem: input.problem,
       locale: input.locale,
-      graph: finalGraph,
+      // The graph the lesson was COMPILED from, not the one on the canvas.
+      // The two are the same graph - the replay just rebuilt it - but only
+      // this one shares its node ids with `compiled.refs`, and the exercise is
+      // cut by ref: against the canvas's freshly minted ids, every hole
+      // resolves to a node that is not there and the packaging throws.
+      graph: input.graph,
       draft: input.draft,
       compiled,
       report,
@@ -195,12 +219,12 @@ export async function produceLesson(
 
 async function photograph(
   api: CodefyUIPluginAPI,
+  port: CapturePort,
   compiled: CompileResult,
   finalGraph: SerializedGraph,
   bindings: Map<string, string>,
   { onNote, onShots, say }: ProduceHandlers,
 ): Promise<Map<string, StepImage> | null> {
-  const port = createCapturePort();
   try {
     const images = await captureSteps(
       compiled.steps.map((s) => ({ id: s.id, introduces: s.introduces })),

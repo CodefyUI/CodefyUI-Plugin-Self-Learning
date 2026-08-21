@@ -6,7 +6,8 @@ on:
   pull_request:
 
 jobs:
-  ui:
+  build:
+    name: pnpm build + tsc + test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,3 +36,50 @@ jobs:
           git diff --stat -- frontend/
           git diff --exit-code -- frontend/ \
             || { echo "::error::frontend/index.js is stale — run 'pnpm run build' in ui/ and commit the result."; exit 1; }
+
+  control-bytes:
+    name: scan tracked files for raw control bytes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Three source files in this repository were written with raw NUL bytes
+      # in them, from backslash escapes collapsing on their way through a shell
+      # heredoc. The code ran correctly either way, and the tests passed - which
+      # is exactly why this needs a machine to catch it. ripgrep silently SKIPS
+      # a file containing a NUL, so the damage is a hole in every future search
+      # that nobody is told about. One of the three was a CSS escape that became
+      # a control character, and that one was visible: the wrong glyph rendered
+      # on screen.
+      - name: no control bytes in tracked text files
+        run: |
+          python3 - <<'PY'
+          import subprocess, sys
+          from pathlib import Path
+
+          TEXT = {'.ts', '.tsx', '.js', '.json', '.css', '.md', '.toml', '.yml', '.yaml', '.txt'}
+          # Tab, newline and carriage return are the only control characters a
+          # text file has any business containing.
+          ALLOWED = {0x09, 0x0a, 0x0d}
+
+          tracked = subprocess.run(
+              ['git', 'ls-files'], check=True, capture_output=True, text=True,
+          ).stdout.splitlines()
+
+          bad = []
+          for name in tracked:
+              path = Path(name)
+              if path.suffix not in TEXT or not path.is_file():
+                  continue
+              data = path.read_bytes()
+              hits = [i for i, b in enumerate(data) if b < 0x20 and b not in ALLOWED]
+              if hits:
+                  bad.append((name, hits[:5], hex(data[hits[0]])))
+
+          for name, offsets, first in bad:
+              print(f'::error file={name}::raw control byte {first} at offset(s) {offsets}')
+          if bad:
+              print(f'{len(bad)} file(s) contain raw control bytes; write the escape sequence instead.')
+              sys.exit(1)
+          print(f'{len(tracked)} tracked files, no raw control bytes.')
+          PY
