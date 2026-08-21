@@ -1,0 +1,149 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderMarkdown > reads as one document, front matter to answer-file pointer 1`] = `
+"---
+title: "用 MNIST 訓練一個小型卷積網路"
+audience: "修過一學期 Python、第一次接觸深度學習的大學部學生"
+estimatedMinutes: 35
+prerequisites:
+  - "知道什麼是陣列與迴圈"
+  - "看得懂「訓練資料」與「測試資料」的差別"
+---
+
+# 用 MNIST 訓練一個小型卷積網路
+
+## 這堂課要解決的問題
+
+載入 MNIST 手寫數字資料集，分批送進一個小型卷積網路（convolutional neural network，CNN），用交叉熵損失（cross entropy loss）與 Adam 最佳化器訓練它，並把訓練過程中的損失畫出來。
+
+## 學習目標
+
+- 說得出一個訓練流程由哪幾塊組成，以及它們的先後順序（步驟 1、2、5）
+- 分得清「模型」「損失函數」「最佳化器」各自負責什麼（步驟 3、4）
+- 會用損失曲線判斷模型到底有沒有在學（步驟 6）
+
+## 步驟 1：先有資料：放上起點與資料集
+
+> Start 決定流程從哪裡開始，Dataset 負責把 MNIST 拿進來。
+
+每一張 CodefyUI 的圖都要有一個 Start 節點，它是流程的起點（entry point）——沒有它，按下執行時系統不知道該從哪一格開始算。
+
+接著放 Dataset，把 \`name\` 設成 MNIST、\`split\` 設成 train。MNIST 是六萬張 28×28 的手寫數字灰階圖，每一張都附一個 0 到 9 的正確答案；\`split\` 選 train 表示我們現在只拿訓練用的那一份，把測試用的那一份留著，等模型訓練完再拿出來考它。
+
+把 Start 的觸發輸出接到 Dataset。這條線跟其他線不一樣：它不搬資料，只表示「先做這一格」。
+
+![第 1 步完成後的畫布：畫布上有兩格：Start 和 Dataset，中間一條觸發線。](images/step-01-data.png)
+
+**畫布應該長這樣**：畫布上有兩格：Start 和 Dataset，中間一條觸發線。
+
+## 步驟 2：分批：加上 DataLoader
+
+> 一次餵六萬張會爆記憶體，所以把資料切成小批。
+
+DataLoader 把資料集（dataset）切成一小批一小批（batch）送出去。這裡把 \`batch_size\` 設成 64，意思是每次拿 64 張圖一起算。
+
+為什麼不一次全部丟進去？兩個理由。一是記憶體裝不下；二是每算完一批就更新一次模型，模型在一輪之內就能被修正很多次，學得比較快。
+
+\`shuffle\` 打開，讓每一輪的順序都不一樣——如果每次都照同樣順序看資料，模型有機會把順序本身背起來，那不是我們要的。
+
+把 Dataset 的輸出接到 DataLoader 的輸入。
+
+![第 2 步完成後的畫布：Dataset 後面多了一格 DataLoader，兩者之間一條資料線。](images/step-02-batching.png)
+
+**畫布應該長這樣**：Dataset 後面多了一格 DataLoader，兩者之間一條資料線。
+
+## 步驟 3：模型：一個小型卷積網路
+
+> SequentialModel 裡面已經疊好一組卷積層，先看懂它的形狀。
+
+放上 SequentialModel。它的內容是一疊按順序執行的層（layer）：兩組「卷積（convolution）→ ReLU → 最大池化（max pooling）」，接著攤平成一維，再走兩層全連接層（fully connected layer），最後輸出 10 個數字。
+
+這 10 個數字對應 0 到 9 十個答案，哪一個最大就代表模型認為答案是哪個。
+
+卷積層負責找出圖上的局部花樣——邊緣、轉角、筆畫的方向；池化層把圖縮小，讓後面的層看到更大的範圍。這一步先不用動任何參數，之後的練習題會請你自己補。
+
+![第 3 步完成後的畫布：畫布上多了一格 SequentialModel，還沒有接線。](images/step-03-model.png)
+
+**畫布應該長這樣**：畫布上多了一格 SequentialModel，還沒有接線。
+
+## 步驟 4：目標與方法：損失函數與最佳化器
+
+> Loss 說「錯多少」，Optimizer 說「那要怎麼改」。
+
+訓練需要兩樣東西，很容易搞混，所以分開講。
+
+Loss（損失函數，loss function）是計分板：模型猜完之後，它算出這次猜得有多離譜，得到一個數字。分類問題用交叉熵損失（cross entropy loss），它會特別懲罰「很有自信但猜錯」的情況。
+
+Optimizer（最佳化器，optimizer）是修改的人：拿到「錯多少」之後，決定每個參數該往哪個方向、動多少。這裡用 Adam，\`lr\`（學習率，learning rate）0.001 是每一步要走多大。太大會衝過頭，太小會走很久。
+
+Optimizer 需要知道它在改哪個模型，所以把 SequentialModel 的輸出也接一條到 Optimizer。
+
+![第 4 步完成後的畫布：多了 Loss 和 Optimizer 兩格，SequentialModel 有一條線接到 Optimizer。](images/step-04-objective.png)
+
+**畫布應該長這樣**：多了 Loss 和 Optimizer 兩格，SequentialModel 有一條線接到 Optimizer。
+
+## 步驟 5：接起來：訓練迴圈
+
+> TrainingLoop 把資料、模型、損失、最佳化器四條線收在一起，這一步按執行就會真的開始訓練。
+
+TrainingLoop 是把前面所有東西接起來的地方。它有四個必接的輸入：\`dataloader\`（資料從哪來）、\`model\`（要訓練誰）、\`loss_fn\`（怎麼算錯）、\`optimizer\`（怎麼改）。四條都接上，訓練才成立——少一條，執行時會直接告訴你哪一個沒接。
+
+\`epochs\` 設 1，表示把訓練資料完整看過一遍；\`max_steps\` 設 50，表示這堂課只跑 50 批就停，免得等太久。真正要訓練出好模型時會把這個上限拿掉。
+
+現在按執行。你會看到損失從一開始的兩點多掉下來——那就是模型正在學。
+
+![第 5 步完成後的畫布：TrainingLoop 的四個輸入都接上了，執行後節點邊框轉為完成狀態。](images/step-05-training.png)
+
+**畫布應該長這樣**：TrainingLoop 的四個輸入都接上了，執行後節點邊框轉為完成狀態。
+
+**預期數值**
+
+- train_loss ≤ 2（隨機猜十個類別的損失大約是 ln(10) ≈ 2.30；50 批之後應該明顯低於這個數字。）
+
+**實際執行結果**：成功，花了 41.3 秒。train_loss = 0.4127、steps = 50
+
+## 步驟 6：看見它在學：把損失畫出來
+
+> 數字掉下來不夠有說服力，畫成曲線才看得出趨勢。
+
+TrainingLoop 除了輸出訓練好的模型，還會輸出每一步的損失。把 \`losses\` 接到 Visualize，\`plot_type\` 選 line，就會得到一條損失曲線（loss curve）。
+
+這條曲線是判斷訓練有沒有出問題最快的方法。往下掉代表在學；平的代表學不動（可能學習率太小，或是接線接錯）；上上下下劇烈跳動通常代表學習率太大。
+
+再按一次執行，這次你會同時得到訓練結果跟那張圖。
+
+![第 6 步完成後的畫布：TrainingLoop 的 losses 輸出接到 Visualize，執行後可以在結果面板看到損失曲線。](images/step-06-visualise.png)
+
+**畫布應該長這樣**：TrainingLoop 的 losses 輸出接到 Visualize，執行後可以在結果面板看到損失曲線。
+
+**預期數值**
+
+- train_loss ≤ 2
+
+**實際執行結果**：成功，花了 41.3 秒。train_loss = 0.4127、steps = 50
+
+## 練習
+
+這張起始圖故意少了兩格。畫布上其他節點都已經擺好、線也接了一部分，但資料集後面少了「分批」那一格，模型跟訓練迴圈之間少了「決定怎麼修改參數」那一格。把它們補回去、接上線，讓整張圖能跑起來。
+
+<details>
+<summary>提示 1</summary>
+
+資料集一次給出全部六萬張，訓練迴圈要的是一批一批。中間少了誰？
+
+</details>
+
+<details>
+<summary>提示 2</summary>
+
+訓練迴圈的 optimizer 輸入是空的。那一格還需要知道它要改的是哪個模型，所以它自己也有一個輸入要接。
+
+</details>
+
+**檔案**
+
+- 起始圖：\`mnist-cnn.starter.json\`
+- 解答說明：\`answer-key.md\`
+- 完整的圖：\`mnist-cnn.answer.json\`
+"
+`;

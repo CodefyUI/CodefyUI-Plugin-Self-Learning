@@ -1,5 +1,6 @@
 import { toBlob } from 'html-to-image';
 import { frameFor, type Rect } from '../core/capture/frame';
+import { maskElements, type RestoreMask } from './maskElements';
 
 /**
  * Photographing the canvas.
@@ -29,8 +30,8 @@ import { frameFor, type Rect } from '../core/capture/frame';
 
 const PANE = '.react-flow';
 const NODE = '.react-flow__node';
+const EDGE = '.react-flow__edge';
 const FIT_VIEW_BUTTON = '.react-flow__controls-fitview';
-const STYLE_ID = 'self-learning-capture-mask';
 
 /** Chrome and the editor between them are excluded from the picture. */
 const NOT_PART_OF_THE_GRAPH =
@@ -80,6 +81,9 @@ export function createCapturePort(
 ): CapturePort {
   const cfg = { ...DEFAULT_CAPTURE_SETTINGS, ...settings };
   let frame: Rect | null = null;
+  // Held so release() can undo a mask left behind by a capture that was
+  // abandoned rather than thrown out of - an aborted run, a closed panel.
+  let pending: RestoreMask | null = null;
 
   return {
     async prepare(expectedNodeCount: number) {
@@ -122,7 +126,10 @@ export function createCapturePort(
       const pane = requirePane();
       if (!frame) throw new CaptureError('capture() was called before prepare()');
 
-      applyMask(hidden);
+      const restore = pending = maskElements([
+        ...hidden.nodes.map((id) => `${NODE}[data-id="${cssEscape(id)}"]`),
+        ...hidden.edges.map((id) => `${EDGE}[data-id="${cssEscape(id)}"]`),
+      ]);
       await settle();
       try {
         const blob = await toBlob(pane, {
@@ -145,11 +152,15 @@ export function createCapturePort(
       } finally {
         // A mask left behind would make the editor look broken to the user
         // even though the graph is intact.
-        removeMask();
+        restore();
+        pending = null;
       }
     },
 
-    release: removeMask,
+    release() {
+      pending?.();
+      pending = null;
+    },
   };
 }
 
@@ -188,33 +199,6 @@ function within(rects: Rect[], pane: Rect): boolean {
       && r.x + r.width <= pane.x + pane.width + slack
       && r.y + r.height <= pane.y + pane.height + slack,
   );
-}
-
-/**
- * Hide what this step has not introduced.
- *
- * React Flow 12 stamps `data-id` on both node and edge elements, which is what
- * makes a stylesheet enough — no re-render, no graph mutation, and nothing for
- * the editor's undo history to record.
- */
-function applyMask(hidden: Hidden): void {
-  removeMask();
-  if (hidden.nodes.length === 0 && hidden.edges.length === 0) return;
-
-  const selectors = [
-    ...hidden.nodes.map((id) => `${NODE}[data-id="${cssEscape(id)}"]`),
-    ...hidden.edges.map((id) => `.react-flow__edge[data-id="${cssEscape(id)}"]`),
-  ];
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  // `visibility`, not `display`: the element keeps its box, so nothing else
-  // moves and the frame computed in prepare() stays correct.
-  style.textContent = `${selectors.join(',\n')} { visibility: hidden !important; }`;
-  document.head.append(style);
-}
-
-function removeMask(): void {
-  document.getElementById(STYLE_ID)?.remove();
 }
 
 function cssEscape(value: string): string {
