@@ -1,0 +1,13 @@
+[plugin]
+id              = "self-learning"
+name            = "Self-Learning — 自學教材產生器"
+version         = "0.1.0"
+description     = "Turn a free-form machine-learning problem into a step-by-step CodefyUI lesson. An LLM builds a working graph on the canvas and proves it runs; the plugin derives the teaching steps from that proven graph, screenshots each one, and emits a Traditional-Chinese Markdown lesson, a printable HTML page, the final graph, and a hole-punched starter exercise with its answer key."
+schema_version  = 1
+requires_codefyui = ">=2.2.0"
+authors         = ["treeleaves30760"]
+license         = "MIT"
+homepage        = "https://github.com/CodefyUI/CodefyUI-Self-Learning"
+
+[frontend]
+entry = "frontend/index.js"

@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:coverage
+      - run: pnpm run build
+
+      # frontend/index.js is committed so `cdui plugin install` works straight
+      # from a git checkout, with no Node on the user's machine. A stale commit
+      # of it ships behaviour nobody reviewed, so the build must be a no-op.
+      - name: committed bundle is current
+        working-directory: .
+        run: |
+          git diff --stat -- frontend/
+          git diff --exit-code -- frontend/ \
+            || { echo "::error::frontend/index.js is stale — run 'pnpm run build' in ui/ and commit the result."; exit 1; }
