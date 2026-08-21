@@ -50,12 +50,15 @@ export interface CaptureSettings {
   pixelRatio: number;
   /** How many fit-view attempts before giving up. */
   maxAttempts: number;
+  /** How long to wait for a backgrounded tab to come back. */
+  visibleWaitMs: number;
 }
 
 export const DEFAULT_CAPTURE_SETTINGS: CaptureSettings = {
   margin: 32,
   pixelRatio: 2,
   maxAttempts: 6,
+  visibleWaitMs: 120_000,
 };
 
 export interface Hidden {
@@ -89,15 +92,16 @@ export function createCapturePort(
     async prepare(expectedNodeCount: number) {
       const pane = requirePane();
 
-      // A hidden tab never gets a rendering opportunity, so ResizeObserver
-      // never fires and this loop would spin to exhaustion and then
-      // photograph a half-rendered canvas.
-      if (document.visibilityState !== 'visible') {
-        throw new CaptureError(
-          'The editor tab has to be visible to photograph the canvas: a background tab '
-          + 'is never measured, so the picture would be missing nodes.',
-        );
-      }
+      // A hidden tab gets no rendering opportunity at all: requestAnimationFrame
+      // never fires and ResizeObserver never delivers, so the convergence loop
+      // below would spin to exhaustion and then photograph a canvas that was
+      // never laid out. Measured, not assumed - in a backgrounded tab a single
+      // rAF does not resolve within 1.5 seconds.
+      //
+      // Waiting rather than refusing, because tabbing away mid-generation is an
+      // ordinary thing for a teacher to do and losing the lesson over it is not
+      // an ordinary consequence.
+      await waitUntilVisible(cfg.visibleWaitMs);
 
       for (let attempt = 0; attempt < cfg.maxAttempts; attempt += 1) {
         clickFitView();
@@ -162,6 +166,34 @@ export function createCapturePort(
       pending = null;
     },
   };
+}
+
+/**
+ * Resolve once the tab is on screen, or explain why nothing can be
+ * photographed until it is.
+ */
+function waitUntilVisible(timeoutMs: number): Promise<void> {
+  if (document.visibilityState === 'visible') return Promise.resolve();
+
+  return new Promise((resolve, reject) => {
+    const done = (settle: () => void) => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onChange);
+      settle();
+    };
+    const onChange = () => {
+      if (document.visibilityState === 'visible') done(resolve);
+    };
+    const timer = setTimeout(
+      () => done(() => reject(new CaptureError(
+        'Still waiting for the editor tab to come back to the front. A background tab is '
+        + 'never laid out by the browser, so a screenshot taken there would be missing '
+        + 'nodes - switch to this tab and run it again.',
+      ))),
+      timeoutMs,
+    );
+    document.addEventListener('visibilitychange', onChange);
+  });
 }
 
 function requirePane(): HTMLElement {
