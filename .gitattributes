@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.png binary
+# Built from ui/src; the editor loads this single file from the checkout.
+/frontend/index.js linguist-generated=true

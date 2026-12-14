@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "vite build --watch",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/check-bundle.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "sync-sdk": "node ../scripts/sync-sdk.mjs"

@@ -36,10 +36,12 @@ a subgraph block the user happens to have open.
 
 ```
 cd ui && pnpm install
-pnpm run build          # tsc --noEmit && vite build  ->  ../frontend/index.js
+pnpm run build          # type-check, bundle, smoke-test ../frontend/index.js
 pnpm run test           # vitest
 cdui plugin dev .       # link + watch + hot-reload, no page refresh needed
 ```
+
+The editor imports the production ESM directly. Edit `ui/src` and commit the rebuilt `frontend/index.js`; users do not need Node to install it. The offline build check exercises the shipped version gate, styles and toolbar toggle against a mock editor, without generating a lesson.
 
 `ui/src/sdk/types.ts` is a verbatim copy of the host's
 `frontend/src/plugins/contract.ts`. Do not edit it by hand — a test fails if you
